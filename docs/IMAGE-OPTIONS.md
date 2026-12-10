@@ -63,5 +63,9 @@ RPC：`POST /_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerat
 
 ## 验证状态
 
-- 2026-12-10：单元测试覆盖请求整形与 alpha 判定，`go test` 通过。
-- 真实出图（登录态 cookie + 额度）验证记录见 AGENT-SETUP.md「验证」。
+- 2026-12-10：单元测试覆盖请求整形与 alpha 判定，`go test` 通过；MCP schema 可见
+  `aspect` / `count` / `transparent`。
+- 2026-12-10：真实出图未完成，见 AGENT-SETUP.md「当前验证进度」。两条前提：
+  上游网页更新后 **v4.26 基线自身已取不到图**（与补丁无关）；v4.34.1 基线要求
+  cookie 带 `OSID`，现有 cookie 缺项需重导。
+- 跑通后请把结果（尺寸、耗时、日志行）补在这里。

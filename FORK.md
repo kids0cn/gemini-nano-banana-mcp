@@ -3,6 +3,10 @@
 上游：[zexadev/gemini-web2api-go](https://github.com/zexadev/gemini-web2api-go) v4.34.1，MIT。
 本仓库只加「生图选项」，不动文本 / 搜索 / 音乐 / 视频链路。
 
+**基线为什么钉 v4.34.1**：2026-12 上游网页更新后，v4.26 基线自身也取不到图
+（媒体生成成功但响应里没有 CDN 链接），且 v4.34.1 起要求 cookie 带 `OSID`（2026-11-20 起必需）。
+`fork/image-options-4.26` 分支只是同补丁的留档，不建议部署。
+
 ## 加这三样
 
 | 参数 | 类型 | 默认 | 作用 |

@@ -31,8 +31,11 @@ export HTTP_PROXY=$HTTPS_PROXY
 生图、3.1 Pro、思考档都要 Google 账号 cookie；匿名会被静默降级。
 
 1. 在 **Firefox** 登录 `gemini.google.com`。
-2. 导出 8 项：`SID` `HSID` `SSID` `APISID` `SAPISID` `__Secure-1PSID` `__Secure-1PSIDTS` `__Secure-1PSIDCC`。
-   Chrome 导出的值会因设备绑定在 `RotateCookies` 返回 401，日志会直接提示改用 Firefox。
+2. **整串复制**所有 cookie（F12 → 网络 → 任一 `gemini.google.com` 请求 → 请求头 `Cookie`），
+   最少 9 项：`SID` `HSID` `SSID` `APISID` `SAPISID` `__Secure-1PSID` `__Secure-1PSIDTS`
+   `__Secure-1PSIDCC` **`OSID`**。
+   - `OSID` 自 **2026-11-20** 起是必需项，缺了会被 302 到 Google 登录页；面板逐项模式的旧清单会漏掉它。
+   - Chrome 导出的值会因设备绑定在 `RotateCookies` 返回 401，日志会直接提示改用 Firefox。
 3. 写入 cookie 池（管理面板或 admin API）：
 
 ```bash
@@ -105,6 +108,24 @@ curl -s -X POST http://127.0.0.1:8085/mcp \
 
 验收标准：返回 `content[].type == "image"`，PNG/JPEG 长宽比约 16:9；
 日志里出现 `[media] 取回 N 份产物`。**这一步会花额度，需账号主人确认。**
+
+### 当前验证进度（2026-12-10）
+
+| 项 | 结果 |
+|---|---|
+| 构建 / `go vet` | ✅ |
+| 单测（请求整形、选项映射、alpha 判定） | ✅ |
+| MCP `tools/list` 三参数可见 | ✅（8085 空库启动） |
+| 真出图 | ⏸ **阻塞在 cookie** |
+
+阻塞原因（两条独立事实）：
+
+1. 上游网页已更新到 `boq_gemini-web-uiserver_20261209.12_p0`。**未打补丁的 v4.26 也取不到图**
+   （`媒体生成成功，但响应里没有图片 CDN 链接`），所以必须用 v4.34.1 基线。
+2. v4.34.1 要求 cookie 带 `OSID`；现有池里的 cookie 是 2026-10-26 导入的 8 项，缺 `OSID`，
+   登录态检查直接 302。**需要用 Firefox 重新整串导出一次。**
+
+补上 cookie 后按上面两步重跑即可。
 
 ## 6. 回退
 
