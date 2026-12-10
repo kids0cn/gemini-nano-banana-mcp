@@ -36,9 +36,13 @@
 3. **本机 8083（v4.26）的生图现在也是坏的**，与本 fork 无关；文本/搜索仍正常。
 4. 个别 prompt 会回「image generation tool isn't available」，换措辞即可 —— 不是参数问题。
 
-## 当前部署（2026-12-10 23:00 本地）
+## 当前部署（2026-12-10 23:22 本地）
 
 - **8083 已切到本 fork**（旧 v4.26 进程已停；`~/opt/gemini-web2api/` 保留可回滚）
+- **systemd --user 单元 `gemini-web2api.service` 已启用**：`ExecStart=scripts/serve.sh`，
+  `Restart=on-failure`；实测 `kill -9` 后 2 秒自动拉起
+- 参数与密钥在 `~/.config/gemini-web2api/env`（600），仓库内无凭证
+- WSL 已开 `systemd=true` + `Linger=yes`，WSL 实例启动即自动运行；Windows 开机自启需另加计划任务
 - DSH 的 `mcp-gemini` 配置未动：同端口、同 `API_KEY`，`tools/list` 已验证
 - Claude Code 已注册 user-scope MCP **`nano-banana`** → `http://127.0.0.1:8083/mcp`
 - 生图偏好写进 `~/.claude/CLAUDE.md`「生图（本机 MCP）」：优先 MCP，失败才退 `generate-image` skill

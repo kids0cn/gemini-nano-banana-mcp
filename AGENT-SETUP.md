@@ -26,7 +26,56 @@ export HTTP_PROXY=$HTTPS_PROXY
 - 首次启动会自建 SQLite；`data/`、`*.db` 已被 `.gitignore` 排除。
 - 用 **8085** 之类的新端口做验证，不要顶掉正在服务的实例（本机现有 8083）。
 
-## 2. 导入 cookie（必须登录态）
+## 2. 常驻运行（systemd --user，推荐）
+
+仓库提供 `scripts/serve.sh`：从仓库外的 env 文件读参数，自身不含任何凭证。
+
+```bash
+# 一次性准备（600 权限）
+mkdir -p ~/.config/gemini-web2api && chmod 700 ~/.config/gemini-web2api
+cat > ~/.config/gemini-web2api/env <<'EOF'
+PORT=8083
+ADMIN_TOKEN='<随机串>'
+API_KEY='<本地 API key>'
+PROXY='socks5h://127.0.0.1:7897'
+HTTPS_PROXY='http://127.0.0.1:7897'
+HTTP_PROXY='http://127.0.0.1:7897'
+EOF
+chmod 600 ~/.config/gemini-web2api/env
+```
+
+unit（`~/.config/systemd/user/gemini-web2api.service`）：
+
+```ini
+[Unit]
+Description=Gemini Nano Banana MCP (gemini-web2api-plus, :8083)
+
+[Service]
+Type=simple
+WorkingDirectory=%h/work/gemini-web2api-plus
+ExecStart=%h/work/gemini-web2api-plus/scripts/serve.sh
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now gemini-web2api.service
+systemctl --user status gemini-web2api.service
+journalctl --user -u gemini-web2api.service -f
+```
+
+- 崩溃自动重启（实测 `kill -9` 后 2 秒拉起）。
+- WSL 已开 `systemd=true`，且 `Linger=yes`：**WSL 实例启动后自动运行**。
+  注意 WSL 实例本身要有人启动（打开终端/Windows 计划任务）；要求「Windows 开机即跑」
+  需再加一个计划任务执行 `wsl.exe -d <distro> -u <user> --exec /bin/true`。
+- 手动前台跑：`scripts/serve.sh`（同样读 env 文件）。
+
+## 3. 导入 cookie（必须登录态）
 
 生图、3.1 Pro、思考档都要 Google 账号 cookie；匿名会被静默降级。
 
@@ -48,7 +97,7 @@ curl -s -X POST http://127.0.0.1:8085/admin/api/cookies \
 4. 检查：`GET /admin/api/cookies` 里 `health` 为 `ok`、`fail_count` 为 0。
 5. **不要在浏览器里退出 Gemini 登录**，否则凭证立即作废。
 
-## 3. 注册 MCP
+## 4. 注册 MCP
 
 ### Claude Code
 
@@ -75,7 +124,7 @@ claude mcp add --transport http gemini-image http://127.0.0.1:8085/mcp \
 （需要搜索/音乐/视频时再加 `web_search` / `generate_music` / `create_video_task` / `get_video_status`）。
 改完要重启 `dsh-web`。
 
-## 4. agent 怎么用
+## 5. agent 怎么用
 
 | 需求 | 工具 | 关键参数 |
 |---|---|---|
@@ -92,7 +141,7 @@ claude mcp add --transport http gemini-image http://127.0.0.1:8085/mcp \
 - 透明底是「prompt 要求 + 事后检查」，不是硬开关；返回 `WARN ... no alpha channel` 时换措辞重试一次即可。
 - 一张图约 25 credits，额度按账号日更；批量前先 `GET /admin/api/quota`（或面板）看余额。
 
-## 5. 验证（改完必须跑）
+## 6. 验证（改完必须跑）
 
 ```bash
 # 1) 工具在
@@ -146,13 +195,13 @@ chmod 600 /tmp/fx/cookie.txt
 
 Firefox 开着也能读（复制快照）；若 `OSID` 不存在，先在 Firefox 打开一次 Gemini 再读。
 
-## 6. 回退
+## 7. 回退
 
 - 生产仍用原版 8083；新端口验证通过后再切。
 - 出问题先看日志：`[cookie]` = 凭证，`[rotate]` = 轮转/限流，`[media]` = 产物下载。
 - 协议字段失效的修法见 [docs/IMAGE-OPTIONS.md](docs/IMAGE-OPTIONS.md)。
 
-## 7. 安全
+## 8. 安全
 
 - `API_KEY` / `ADMIN_TOKEN` / cookie / `data/*.db` 都不入库；只放环境变量或本机文件。
 - 管理面板默认只监听本机；需要外露时先加反代与鉴权。
