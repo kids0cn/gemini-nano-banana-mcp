@@ -37,7 +37,11 @@ RPC：`POST /_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerat
 - **透明底不是独立字段**：`transparent=true` 只是在 prompt 末尾追加一句
   「Output a PNG with a real alpha channel: …」，产物回来后检查 PNG IHDR 颜色类型
   （4=灰度+alpha，6=RGBA）。模型可能不照做，结果里会带 `WARN ... no alpha channel`。
-- **2K 档尺寸**：16:9 → 2720×1530；不传比例时服务端自选。
+- **比例槽不能为空**：`inner[0][9][6][1][1] = null` 时上游回「image generation tool isn't
+  available」，所以客户端不传比例时默认发 `1:1`（2026-12-10 实测）。
+- **2K 档尺寸**（实测）：16:9 → 2720×1530，9:16 → 1530×2720，1:1 → 2048×2048。
+- **拒绝会伪装成「工具不可用」**：个别 prompt 会得到
+  「I don't have access to an image generation tool…」，换措辞即成功，不是参数错误。
 - 生图回复正文里会出现 `http://googleusercontent.com/image_generation_content/0_N` 占位链，
   这是网页放图用的，不是可访问链接；上游已按此判定「真的出图了 / 被拒绝」。
 
@@ -65,7 +69,8 @@ RPC：`POST /_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerat
 
 - 2026-12-10：单元测试覆盖请求整形与 alpha 判定，`go test` 通过；MCP schema 可见
   `aspect` / `count` / `transparent`。
-- 2026-12-10：真实出图未完成，见 AGENT-SETUP.md「当前验证进度」。两条前提：
-  上游网页更新后 **v4.26 基线自身已取不到图**（与补丁无关）；v4.34.1 基线要求
-  cookie 带 `OSID`，现有 cookie 缺项需重导。
-- 跑通后请把结果（尺寸、耗时、日志行）补在这里。
+- 2026-12-10 22:52（本地）：Firefox 整串 cookie（含 `OSID`）导入后**真出图通过**：
+  16:9 → 2720×1530、9:16 → 1530×2720、默认 → 2048×2048、
+  `transparent` → 8.0 MB RGBA PNG 且 alpha 检查通过；四种非默认比例均返回 `image`。
+- 同日发现：上游网页更新后 **v4.26 基线自身已取不到图**（与补丁无关）；
+  v4.34.1 要求 cookie 带 `OSID`。

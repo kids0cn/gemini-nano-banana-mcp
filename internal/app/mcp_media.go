@@ -37,7 +37,7 @@ func generateImageToolDef() map[string]interface{} {
 				"aspect": map[string]interface{}{
 					"type":        "string",
 					"enum":        []interface{}{"1:1", "9:16", "3:4", "4:3", "16:9"},
-					"description": "Native aspect ratio on the /image page (2K tier). Omit to let Gemini choose.",
+					"description": "Native aspect ratio on the /image page (2K tier). Default 1:1.",
 				},
 				"count": map[string]interface{}{
 					"type":        "integer",
@@ -102,10 +102,13 @@ func mcpGenerateMedia(model, prompt string, refs []string, opt imageGenOptions) 
 	}
 	count := 1
 	if mc.Tool == toolImage {
-		if opt.Aspect != "" {
-			if _, ok := imageAspectOption(opt.Aspect); !ok {
-				return nil, fmt.Errorf("unsupported aspect %q (1:1 / 9:16 / 3:4 / 4:3 / 16:9)", opt.Aspect)
-			}
+		// 2026-12-10 实测：比例槽写 null 时上游回「生图工具不可用」，必须给具体比例，
+		// 所以不传时按 1:1 发（与 /image 页面默认画幅一致）。
+		if opt.Aspect == "" {
+			opt.Aspect = "1:1"
+		}
+		if _, ok := imageAspectOption(opt.Aspect); !ok {
+			return nil, fmt.Errorf("unsupported aspect %q (1:1 / 9:16 / 3:4 / 4:3 / 16:9)", opt.Aspect)
 		}
 		mc.ImageAspect = opt.Aspect
 		mc.ImageTransparent = opt.Transparent

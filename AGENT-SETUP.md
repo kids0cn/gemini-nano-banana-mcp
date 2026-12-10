@@ -109,23 +109,42 @@ curl -s -X POST http://127.0.0.1:8085/mcp \
 验收标准：返回 `content[].type == "image"`，PNG/JPEG 长宽比约 16:9；
 日志里出现 `[media] 取回 N 份产物`。**这一步会花额度，需账号主人确认。**
 
-### 当前验证进度（2026-12-10）
+### 当前验证进度（2026-12-10 22:52 本地）
 
 | 项 | 结果 |
 |---|---|
 | 构建 / `go vet` | ✅ |
 | 单测（请求整形、选项映射、alpha 判定） | ✅ |
-| MCP `tools/list` 三参数可见 | ✅（8085 空库启动） |
-| 真出图 | ⏸ **阻塞在 cookie** |
+| MCP `tools/list` 三参数可见 | ✅ |
+| 文本链路（登录态） | ✅ 回 `OK` |
+| 真出图 16:9 / 9:16 / 默认 / 透明底 | ✅ 见 FORK.md「实测记录」 |
 
-阻塞原因（两条独立事实）：
+注意：
 
-1. 上游网页已更新到 `boq_gemini-web-uiserver_20261209.12_p0`。**未打补丁的 v4.26 也取不到图**
-   （`媒体生成成功，但响应里没有图片 CDN 链接`），所以必须用 v4.34.1 基线。
-2. v4.34.1 要求 cookie 带 `OSID`；现有池里的 cookie 是 2026-10-26 导入的 8 项，缺 `OSID`，
-   登录态检查直接 302。**需要用 Firefox 重新整串导出一次。**
+1. 上游网页是 `boq_gemini-web-uiserver_20261209.12_p0`。**未打补丁的 v4.26 已取不到图**
+   （媒体生成成功但响应里没有 CDN 链接），基线必须是 v4.34.1。
+2. cookie 必须含 `OSID`。Firefox 打开一次 `gemini.google.com` 就会写入；WSL 下可直接从
+   `cookies.sqlite` 读，不必手动导出（见下）。
+3. 个别 prompt 会得到「image generation tool isn't available」，换措辞重试，不是参数错。
 
-补上 cookie 后按上面两步重跑即可。
+### 从 WSL 直读 Firefox cookie（省掉手工导出）
+
+```bash
+P=/mnt/c/Users/<WindowsUser>/AppData/Roaming/Mozilla/Firefox/Profiles/<profile>
+cp "$P/cookies.sqlite" "$P/cookies.sqlite-wal" "$P/cookies.sqlite-shm" /tmp/fx/
+python3 - <<'PY'   # 读出后只写文件，不打印值
+import sqlite3
+db=sqlite3.connect('/tmp/fx/cookies.sqlite')
+rows=db.execute("select host,name,value from moz_cookies "
+                 "where host in ('.google.com','gemini.google.com','.gemini.google.com')").fetchall()
+seen={}
+for _,n,v in rows: seen.setdefault(n,v)
+open('/tmp/fx/cookie.txt','w').write('; '.join(f'{k}={v}' for k,v in seen.items()))
+PY
+chmod 600 /tmp/fx/cookie.txt
+```
+
+Firefox 开着也能读（复制快照）；若 `OSID` 不存在，先在 Firefox 打开一次 Gemini 再读。
 
 ## 6. 回退
 

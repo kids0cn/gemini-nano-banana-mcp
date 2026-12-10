@@ -11,7 +11,7 @@
 
 | 参数 | 类型 | 默认 | 作用 |
 |---|---|---|---|
-| `aspect` | `1:1` / `9:16` / `3:4` / `4:3` / `16:9` | 不传 = 交给服务端 | 对应 /image 页面的画幅按钮；2K 档（16:9 → 2720×1530） |
+| `aspect` | `1:1` / `9:16` / `3:4` / `4:3` / `16:9` | **1:1** | 对应 /image 页面的画幅按钮；实测 16:9 → 2720×1530、9:16 → 1530×2720、1:1 → 2048×2048 |
 | `transparent` | bool | false | 在 prompt 末尾追加「透明底」要求，并在结果里报告产物是否真带 alpha |
 | `count` | 1–10 | 1 | **发 N 次独立请求**（服务端一次只回一张，与上游探针结论一致） |
 
@@ -73,7 +73,22 @@ go build -o gemini-web2api-plus .
 go test ./internal/app/ -run 'ImageAspect|ShapeImage|MediaHasAlpha' -count=1
 ```
 
-单元测试只验证请求整形与 alpha 判定；**真实出图需要登录态 cookie，会消耗账号额度（约 25 credits/张）**，见 AGENT-SETUP.md 的验证步骤。
+单元测试只验证请求整形与 alpha 判定；真实出图需要登录态 cookie，会消耗账号额度（约 25 credits/张），
+见 AGENT-SETUP.md 的验证步骤。
+
+## 实测记录（2026-12-10，Firefox 整串 cookie 含 OSID）
+
+| 参数 | 产物 |
+|---|---|
+| `aspect: "16:9"` | **2720×1530** JPEG，1.778 |
+| `aspect: "9:16"` | **1530×2720** JPEG，0.562 |
+| `aspect: "4:3"` / `"3:4"` | 出图成功（未逐张量尺寸） |
+| 不传 `aspect` | 2048×2048（默认 1:1） |
+| `transparent: true` + `aspect: "1:1"` | 8.0 MB **RGBA PNG**，`All images carry an alpha channel` |
+
+已知怪癖：个别 prompt（如 "red ceramic mug … product shot"）上游会回
+「image generation tool isn't available」，同一参数换措辞即成功。**这不是参数问题**，
+是上游对某些内容走了拒绝路径却伪装成「工具不可用」；重试或改写 prompt 即可。
 
 ## 升级策略
 
