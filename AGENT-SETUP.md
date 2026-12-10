@@ -52,8 +52,8 @@ Description=Gemini Nano Banana MCP (gemini-web2api-plus, :8083)
 
 [Service]
 Type=simple
-WorkingDirectory=%h/work/gemini-web2api-plus
-ExecStart=%h/work/gemini-web2api-plus/scripts/serve.sh
+WorkingDirectory=%h/opt/gemini-nano-banana
+ExecStart=%h/opt/gemini-nano-banana/scripts/serve.sh
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=10
