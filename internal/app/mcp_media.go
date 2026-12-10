@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -33,6 +34,22 @@ func generateImageToolDef() map[string]interface{} {
 					"items":       map[string]interface{}{"type": "string"},
 					"description": "Optional reference images: data: URLs or http(s) links.",
 				},
+				"aspect": map[string]interface{}{
+					"type":        "string",
+					"enum":        []interface{}{"1:1", "9:16", "3:4", "4:3", "16:9"},
+					"description": "Native aspect ratio on the /image page (2K tier). Omit to let Gemini choose.",
+				},
+				"count": map[string]interface{}{
+					"type":        "integer",
+					"minimum":     1,
+					"maximum":     10,
+					"description": "How many separate generations to request (default 1).",
+				},
+				"transparent": map[string]interface{}{
+					"type": "boolean",
+					"description": "Ask for a PNG with a real alpha channel (subject isolated on transparency). " +
+						"The model may ignore it; the result reports whether alpha is present.",
+				},
 			},
 			"required": []interface{}{"prompt"},
 		},
@@ -57,11 +74,47 @@ func generateMusicToolDef() map[string]interface{} {
 	}
 }
 
-// mcpGenerateMedia 用媒体模型生成一次，返回 MCP 工具结果。
-func mcpGenerateMedia(model, prompt string, refs []string) (map[string]interface{}, error) {
+// imageGenOptions 是 /image 页面的可选参数，只有生图（gemini-image）用。
+type imageGenOptions struct {
+	Aspect      string
+	Count       int
+	Transparent bool
+}
+
+// transparentPromptSuffix 与 nano-banana3-skill 的 --transparent 用同一句措辞。
+const transparentPromptSuffix = "\nOutput a PNG with a real alpha channel: the subject isolated on a transparent background."
+
+// mediaHasAlpha 判断产物是不是带 alpha 的 PNG（JPEG 和无 alpha 的 PNG 都返回 false）。
+func mediaHasAlpha(a MediaArtifact) bool {
+	b := a.Data
+	if len(b) < 26 || !bytes.HasPrefix(b, []byte("\x89PNG\r\n\x1a\n")) {
+		return false
+	}
+	ct := b[25]               // PNG IHDR: 8 字节签名 + 4 长度 + 4 "IHDR" + 4 宽 + 4 高 + 1 位深 + 1 颜色类型
+	return ct == 4 || ct == 6 // 4 = 灰度+alpha，6 = RGB+alpha
+}
+
+// mcpGenerateMedia 用媒体模型生成，返回 MCP 工具结果。
+func mcpGenerateMedia(model, prompt string, refs []string, opt imageGenOptions) (map[string]interface{}, error) {
 	_, mc, err := resolveModel(model)
 	if err != nil {
 		return nil, err
+	}
+	count := 1
+	if mc.Tool == toolImage {
+		if opt.Aspect != "" {
+			if _, ok := imageAspectOption(opt.Aspect); !ok {
+				return nil, fmt.Errorf("unsupported aspect %q (1:1 / 9:16 / 3:4 / 4:3 / 16:9)", opt.Aspect)
+			}
+		}
+		mc.ImageAspect = opt.Aspect
+		mc.ImageTransparent = opt.Transparent
+		if opt.Count > 0 {
+			count = opt.Count
+		}
+		if count > 10 {
+			count = 10
+		}
 	}
 	var images []pendingUpload
 	for i, src := range refs {
@@ -71,24 +124,45 @@ func mcpGenerateMedia(model, prompt string, refs []string) (map[string]interface
 		}
 		images = append(images, img)
 	}
-	text, _, res, err := callGemini(prompt, prompt, mc, nil, images, nil, nil)
-	if err != nil {
-		return nil, err
+	if mc.Tool == toolImage && opt.Transparent {
+		prompt += transparentPromptSuffix
 	}
 	var content []interface{}
-	for _, a := range res.Artifacts {
-		content = append(content, mcpMediaContent(a))
+	missingAlpha, lastText := 0, ""
+	for i := 0; i < count; i++ {
+		text, _, res, err := callGemini(prompt, prompt, mc, nil, images, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		lastText = text
+		for _, a := range res.Artifacts {
+			if opt.Transparent && !mediaHasAlpha(a) {
+				missingAlpha++
+			}
+			content = append(content, mcpMediaContent(a))
+		}
 	}
 	if len(content) == 0 {
-		if text != "" { // 上游没出图，回了一段文字（如政策拒绝，#107）
-			return nil, fmt.Errorf("no media generated; upstream replied: %s", text)
+		if lastText != "" { // 上游没出图，回了一段文字（如政策拒绝，#107）
+			return nil, fmt.Errorf("no media generated; upstream replied: %s", lastText)
 		}
 		return nil, fmt.Errorf("no media in the response")
 	}
 	// 给模型一句话交代：产物已经在结果里了，免得它在正文里再复述 / 再贴一遍。
-	note := fmt.Sprintf("Generated %d file(s); they are attached to this result.", len(content))
+	notes := []string{fmt.Sprintf("Generated %d file(s); they are attached to this result.", len(content))}
+	if count > 1 {
+		notes = append(notes, fmt.Sprintf("Requested %d separate generations.", count))
+	}
+	if opt.Transparent {
+		if missingAlpha > 0 {
+			notes = append(notes, fmt.Sprintf("WARN %d image(s) have no alpha channel; "+
+				"rephrase (\"isolated on a transparent background\") and retry.", missingAlpha))
+		} else {
+			notes = append(notes, "All images carry an alpha channel.")
+		}
+	}
 	return map[string]interface{}{"content": append([]interface{}{
-		map[string]interface{}{"type": "text", "text": note}}, content...)}, nil
+		map[string]interface{}{"type": "text", "text": strings.Join(notes, " ")}}, content...)}, nil
 }
 
 // mcpMediaContent 按 mime 选 MCP 内容类型：image/* → image，audio/* → audio，

@@ -14,6 +14,9 @@
 中文 | [English](README_EN.md)
 
 > 官方仓库：**[github.com/zexadev/gemini-web2api-go](https://github.com/zexadev/gemini-web2api-go)** —— 发版、issue、文档都在这里；各 fork 不由本仓维护。
+>
+> **本仓库是 fork（v4.34.1 + 生图选项）**：MCP `generate_image` 增加 `aspect` / `transparent` / `count`。
+> 增量、构建与升级见 [FORK.md](FORK.md)；agent 接入见 [AGENT-SETUP.md](AGENT-SETUP.md)。
 
 把 Google Gemini 网页端反代成 OpenAI 兼容 API，同一端口还提供 Gemini 原生接口和 MCP 工具。**单二进制**，**零账号**（匿名可跑），**Chrome 146 真指纹**，**SQLite / MySQL / PostgreSQL**，自带**中文管理面板**。
 

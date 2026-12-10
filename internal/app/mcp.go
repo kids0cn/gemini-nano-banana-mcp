@@ -161,7 +161,17 @@ func dispatchMCP(req *rpcRequest) *rpcResponse {
 			if p.Name == "generate_music" {
 				model, refs = "gemini-music", nil
 			}
-			result, err := mcpGenerateMedia(model, prompt, refs)
+			opt := imageGenOptions{
+				Aspect:      strings.TrimSpace(getStr(p.Arguments, "aspect")),
+				Transparent: false,
+			}
+			if v, ok := p.Arguments["transparent"].(bool); ok {
+				opt.Transparent = v
+			}
+			if f, ok := p.Arguments["count"].(float64); ok {
+				opt.Count = int(f)
+			}
+			result, err := mcpGenerateMedia(model, prompt, refs, opt)
 			if err != nil {
 				return ok(toolTextError("生成失败: " + err.Error()))
 			}

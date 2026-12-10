@@ -110,6 +110,12 @@ type ModelConfig struct {
 	AnonMode int
 	// VideoAspect is the inner[55] aspect code for video: 16 = 16:9 (default), 17 = 9:16.
 	VideoAspect int
+	// ImageAspect / ImageCount / ImageTransparent 只对 toolImage 生效，对应
+	// gemini.google.com/image 页面的画幅、张数与透明底选项。空串 / 0 / false = 浏览器默认。
+	// 请求形态见 docs/IMAGE-PROTOCOL.md。
+	ImageAspect      string
+	ImageCount       int
+	ImageTransparent bool
 	// PinAccountID forces the request onto one cookie-pool account (no fallback to
 	// others). Required to continue a conversation, which lives in that account.
 	PinAccountID int64
@@ -468,7 +474,7 @@ var (
 	trailingBareURLRe  = regexp.MustCompile(`https?://[^\s)\]>` + "`" + `"'<]+$`)
 	// 帧尾半截的引用标记（[ / [cite / [cite: 1 …）：下一帧补全后会被 stripCiteMarkers 删掉，
 	// 先发出去就跟已发正文对不上前缀了。
-	trailingCiteRe     = regexp.MustCompile(`\[(?:c(?:i(?:t(?:e(?:_[a-z]*|:[^\]\n]*)?)?)?)?)?$`)
+	trailingCiteRe = regexp.MustCompile(`\[(?:c(?:i(?:t(?:e(?:_[a-z]*|:[^\]\n]*)?)?)?)?)?$`)
 )
 
 // trimUnstableTrailingLink 去掉帧尾还没稳定的 URL / Markdown 自动链接片段（来自 #111）。
@@ -871,6 +877,10 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 	if mc.Tool > 0 {
 		inner[49] = mc.Tool
 	}
+	// 生图：把请求改造成 /image 页面的形态，客户端才能选到画幅（见 docs/IMAGE-PROTOCOL.md）。
+	if mc.Tool == toolImage {
+		shapeImageRequest(inner, mc.ImageAspect)
+	}
 	// 带 49=40 时 inner[45] 临时对话不生效（2026-11-30 Ultra 号：49=40 成功 16 次，会话列表多出 16 条；
 	// 不带 49 的成功请求一条没留），自动删会话不能再以「临时对话开着」为由跳过。
 	tempChatHolds := tempChat && inner[49] != 40
@@ -912,6 +922,10 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 
 	geminiHeaders := buildGeminiHeaders(cookieStr, sapisid, mc.HexID)
 	setAuthUserHeaders(geminiHeaders, authUser)
+	if mc.Tool == toolImage {
+		// 生图请求的 Referer 是 /image 而不是 /app（与浏览器抓包一致）。
+		geminiHeaders["Referer"] = geminiBase(authUser) + "/image"
+	}
 	geminiHeaders["x-goog-ext-525001261-jspb"] = modelHeader
 	geminiHeaders["x-goog-ext-525005358-jspb"] = sessionHeader
 	var lastErr error
@@ -1022,6 +1036,9 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 					body = buildBody(tok)
 					geminiHeaders = buildGeminiHeaders(cookieStr, sapisid, mc.HexID)
 					setAuthUserHeaders(geminiHeaders, authUser)
+					if mc.Tool == toolImage {
+						geminiHeaders["Referer"] = geminiBase(authUser) + "/image"
+					}
 					geminiHeaders["x-goog-ext-525001261-jspb"] = modelHeader
 					geminiHeaders["x-goog-ext-525005358-jspb"] = sessionHeader
 					attempt--
@@ -1219,6 +1236,56 @@ func setAuthUserHeaders(h map[string]string, authuser int) {
 	}
 	h["Referer"] = geminiBase(authuser) + "/app"
 	h["X-Goog-AuthUser"] = strconv.Itoa(authuser)
+}
+
+// imageAspectOption 把画幅字符串映射成 /image 页面 composer 的选项 id。
+// 59=9:16 / 60=3:4 / 61=1:1 / 62=4:3 / 63=16:9（抓包，见 docs/IMAGE-PROTOCOL.md）。
+func imageAspectOption(aspect string) (int, bool) {
+	switch aspect {
+	case "9:16":
+		return 59, true
+	case "3:4":
+		return 60, true
+	case "1:1":
+		return 61, true
+	case "4:3":
+		return 62, true
+	case "16:9":
+		return 63, true
+	}
+	return 0, false
+}
+
+// shapeImageRequest 复刻 gemini.google.com/image 的 StreamGenerate 请求形态：
+//
+//	inner[55] = [[<aspect option id>, 65]]          // 65 = Format.Image
+//	inner[0][9][6] = [null, [null, "<比例>", 2, 1]] // 比例 / 格式 / 张数
+//
+// 不传画幅时只放格式，比例交给服务端默认（与浏览器不选比例一致）。
+func shapeImageRequest(inner []interface{}, aspect string) {
+	id, native := imageAspectOption(aspect)
+	options := make([]interface{}, 0, 2)
+	if native {
+		options = append(options, id)
+	}
+	options = append(options, 65)
+	inner[55] = []interface{}{options}
+
+	msg, _ := inner[0].([]interface{})
+	for len(msg) < 10 {
+		msg = append(msg, nil)
+	}
+	extras, _ := msg[9].([]interface{})
+	for len(extras) < 7 {
+		extras = append(extras, nil)
+	}
+	var nativeAspect interface{}
+	if native {
+		nativeAspect = aspect
+	}
+	extras[6] = []interface{}{nil, []interface{}{nil, nativeAspect, 2, 1}}
+	msg[9] = extras
+	inner[0] = msg
 }
 
 // doGeminiRequest 发一次请求到 endpoint。proxyURL 非空走 stdlib（支持 socks5/http），

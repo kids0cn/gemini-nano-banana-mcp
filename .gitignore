@@ -25,3 +25,7 @@ vendor/
 
 # ─── 本地工程笔记（给 Claude 跨会话续接，不入库不分发）──
 docs/local/
+
+# ─── agent 运行时状态 ─────
+.omc/
+.gemini-web2api/
